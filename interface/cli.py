@@ -15,6 +15,8 @@ Usage examples:
     python main.py synth --tab "e|--0--2--3--|"
     python main.py synth --midi song.mid
     python main.py export piano fur_elise output.wav
+    python main.py compose "slow jazz trio" --bars 8 --tempo slow
+    python main.py musicgen "ambient piano" --duration 15 --output ambient.wav
     python main.py ui
 """
 
@@ -195,6 +197,109 @@ def cmd_export(args, instruments: dict) -> None:
 
 
 # ---------------------------------------------------------------------------
+# COMPOSE command (Ollama LLM)
+# ---------------------------------------------------------------------------
+
+def cmd_compose(args, instruments: dict) -> None:
+    """Generate a multi-track piece via Ollama and play/export it."""
+    try:
+        from synthesis.ai_composer import compose
+    except ImportError as e:
+        print(f'Import error: {e}')
+        sys.exit(1)
+
+    prompt = ' '.join(args.prompt)
+    opts = {
+        'duration_bars': args.bars,
+        'tempo':         args.tempo,
+        'key':           args.key or 'auto',
+        'instruments':   args.instruments or [],
+    }
+
+    print(f'Composing: "{prompt}" ...')
+    print(f'  bars={args.bars}  tempo={args.tempo}  key={args.key or "auto"}')
+    if args.instruments:
+        print(f'  instruments: {", ".join(args.instruments)}')
+
+    try:
+        tracks, spec = compose(prompt, opts)
+    except RuntimeError as e:
+        print(f'\nError: {e}')
+        sys.exit(1)
+    except ValueError as e:
+        print(f'\nComposition failed: {e}')
+        sys.exit(1)
+
+    print(f'\nGenerated: {spec.get("key", "?")} — {spec.get("description", "")}')
+    print(f'BPM: {spec.get("bpm", "?")}')
+    print(f'Tracks: {list(tracks.keys())}')
+
+    from core.orchestra import OrchestraEngine
+    engine = OrchestraEngine()
+    for track in tracks.values():
+        engine.add_track(track)
+
+    if args.output:
+        path = engine.export_orchestra_wav(instruments, path=args.output)
+        print(f'\nExported to: {path}')
+    elif not args.no_play:
+        print('\nPlaying...')
+        engine.play_all(instruments, blocking=True)
+        print('Done.')
+    else:
+        print('(--no-play set; use --output to save)')
+
+
+# ---------------------------------------------------------------------------
+# MUSICGEN command
+# ---------------------------------------------------------------------------
+
+def cmd_musicgen(args, _instruments: dict) -> None:
+    """Generate audio via MusicGen and play/export it."""
+    try:
+        from synthesis.ai_music_gen import generate_audio
+    except ImportError as e:
+        print(f'Import error: {e}\nInstall with: pip install transformers accelerate')
+        sys.exit(1)
+
+    prompt = ' '.join(args.prompt)
+    print(f'Generating {args.duration}s of audio: "{prompt}"')
+    print('(First run downloads the model ~1 GB — subsequent runs are fast)')
+
+    try:
+        wav_path = generate_audio(
+            prompt=prompt,
+            duration=args.duration,
+            temperature=args.temperature,
+        )
+    except Exception as e:
+        print(f'\nMusicGen error: {e}')
+        sys.exit(1)
+
+    print(f'\nGenerated: {wav_path}')
+
+    output = args.output
+    if output and output != wav_path:
+        import shutil
+        shutil.copy(wav_path, output)
+        print(f'Copied to: {output}')
+        wav_path = output
+
+    if not args.no_play:
+        try:
+            import sounddevice as sd
+            import soundfile as sf
+            data, sr = sf.read(wav_path)
+            print('Playing...')
+            sd.play(data, samplerate=sr)
+            sd.wait()
+            print('Done.')
+        except Exception as e:
+            print(f'Playback failed: {e}')
+            print(f'Audio saved at: {wav_path}')
+
+
+# ---------------------------------------------------------------------------
 # FORMATS help command
 # ---------------------------------------------------------------------------
 
@@ -219,9 +324,9 @@ DURATION  — append :<beats> after any note
   R:0.5      → silence for half a beat
   E4:0.25    → 16th note (at BPM=120, quarter note = 1 beat)
 
-VELOCITY  — append :<beats>:<vel> (0.0–1.0, default 0.8)
-  C4:1:0.9   → C4, 1 beat, loud (90%)
-  G4:2:0.4   → G4, 2 beats, soft (40%)
+SPEED (velocity)  — append :<beats>:<speed> (speed multiplier, default 1.0)
+  C4:1:2.0   → C4, 1 beat, plays 2× faster (staccato)
+  G4:2:0.5   → G4, 2 beats, plays 2× slower (legato)
 
 CHORD SYMBOLS (for --chords / save --chords)
   Triads:  Am  G  C  F  Bdim  Faug  Esus2  Gsus4
@@ -427,6 +532,11 @@ Examples:
   python main.py synth --tab "e|0-2-3-5|"
   python main.py synth --midi song.mid
   python main.py export piano fur_elise --output fur_elise.wav
+  python main.py compose "slow jazz trio" --bars 8 --tempo slow
+  python main.py compose "upbeat reggae" --bars 16 --output reggae.wav
+  python main.py compose "baroque counterpoint" --instruments piano violin cello
+  python main.py musicgen "electronic ambient with synth pads" --duration 15
+  python main.py musicgen "jazz piano solo" --duration 20 --output jazz.wav
   python main.py formats
   python main.py save piano my_ballad "C4:1 E4:1 G4:2 C5:4"
   python main.py save piano jazz_chords --chords "Am7 D7 Gmaj7"
@@ -507,6 +617,25 @@ Examples:
     p_del.add_argument('instrument', help='Instrument name')
     p_del.add_argument('tune_name',  help='Tune name to delete')
 
+    # compose (Ollama LLM)
+    p_compose = sub.add_parser('compose', help='Generate a piece via Ollama LLM (requires: ollama serve)')
+    p_compose.add_argument('prompt', nargs='+', help='Description of the music to generate')
+    p_compose.add_argument('--bars',        type=int,   default=8,      help='Length in bars (default 8)')
+    p_compose.add_argument('--tempo',       default='medium',
+                           choices=['slow', 'medium', 'fast'],          help='Tempo preset (default medium)')
+    p_compose.add_argument('--key',         default=None,               help='Key, e.g. "C major" or "A minor"')
+    p_compose.add_argument('--instruments', nargs='+', metavar='INST',  help='Restrict to specific instruments')
+    p_compose.add_argument('--output', '-o',                            help='Export mix to this WAV file path')
+    p_compose.add_argument('--no-play',     action='store_true',        help='Do not play audio (useful with --output)')
+
+    # musicgen (HuggingFace MusicGen)
+    p_mgen = sub.add_parser('musicgen', help='Generate audio via MusicGen (requires: transformers torch)')
+    p_mgen.add_argument('prompt', nargs='+',  help='Text description of the audio to generate')
+    p_mgen.add_argument('--duration',   type=int,   default=10,   help='Duration in seconds (default 10)')
+    p_mgen.add_argument('--temperature', type=float, default=1.0, help='Sampling temperature (default 1.0)')
+    p_mgen.add_argument('--output', '-o',                         help='Save WAV to this path')
+    p_mgen.add_argument('--no-play', action='store_true',         help='Do not play audio after generation')
+
     # ui
     sub.add_parser('ui', help='Launch interactive terminal UI')
 
@@ -529,15 +658,17 @@ def run_cli(argv: list[str] | None = None) -> None:
         args.bpm = 120.0
 
     dispatch = {
-        'list':    cmd_list,
-        'play':    cmd_play,
-        'solo':    cmd_solo,
-        'notes':   cmd_notes,
-        'synth':   cmd_synth,
-        'export':  cmd_export,
-        'formats': cmd_formats,
-        'save':    cmd_save,
-        'delete':  cmd_delete,
+        'list':     cmd_list,
+        'play':     cmd_play,
+        'solo':     cmd_solo,
+        'notes':    cmd_notes,
+        'synth':    cmd_synth,
+        'export':   cmd_export,
+        'compose':  cmd_compose,
+        'musicgen': cmd_musicgen,
+        'formats':  cmd_formats,
+        'save':     cmd_save,
+        'delete':   cmd_delete,
     }
 
     if args.command == 'ui':

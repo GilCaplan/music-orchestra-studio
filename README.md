@@ -167,6 +167,15 @@ python3 main.py synth --chords "Am G C F" --bpm 100
 
 # Export to WAV
 python3 main.py export piano fur_elise --output fur_elise.wav
+
+# AI compose via Ollama (requires: ollama serve + ollama pull llama3.2)
+python3 main.py compose "slow jazz trio" --bars 8 --tempo slow
+python3 main.py compose "upbeat reggae" --bars 16 --output reggae.wav
+python3 main.py compose "baroque counterpoint" --instruments piano violin cello
+
+# AI audio via MusicGen (requires: pip install transformers accelerate)
+python3 main.py musicgen "jazz piano with walking bass" --duration 15
+python3 main.py musicgen "electronic ambient pads" --duration 30 --output ambient.wav
 ```
 
 ---
