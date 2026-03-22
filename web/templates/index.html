@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Music Orchestra Studio — AI-powered music composition and synthesis with 9 instruments, piano roll editor, and arrangement timeline.">
+  <title>Music Orchestra Studio</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+  <!-- ── Header ──────────────────────────────────────────────────────── -->
+  <header>
+    <h1>Music Orchestra Studio</h1>
+    <p class="subtitle">9 instruments · AI compose · Piano roll · MIDI import · WAV export</p>
+  </header>
+
+  <!-- ── Sticky Nav ──────────────────────────────────────────────────── -->
+  <nav class="section-nav" id="section-nav">
+    <a href="#track-section">Tracks</a>
+    <a href="#orchestra-section">Orchestra</a>
+    <a href="#arrangement-section">Arrangement</a>
+    <a href="#piano-roll-section">Piano Roll</a>
+    <a href="#ai-section">AI Compose</a>
+    <a href="#synth-section">Synthesis</a>
+    <a href="#clips-section">Clips</a>
+    <a href="#upload-section">Upload</a>
+    <a href="#quickplay-section">Quick Play</a>
+  </nav>
+
+  <main>
+
+    <!-- ── Track Manager ─────────────────────────────────────────────── -->
+    <section id="track-section">
+      <div class="section-header">
+        <h2>Tracks</h2>
+        <div class="add-track-row">
+          <select id="add-inst">
+            <option value="piano">🎹 Piano</option>
+            <option value="violin">🎻 Violin</option>
+            <option value="cello">🎻 Cello</option>
+            <option value="flute">🪈 Flute</option>
+            <option value="saxophone">🎷 Saxophone</option>
+            <option value="trumpet">🎺 Trumpet</option>
+            <option value="guitar">🎸 Guitar</option>
+            <option value="bass">🎸 Bass</option>
+            <option value="drums">🥁 Drums</option>
+          </select>
+          <button class="btn-primary" onclick="addTrack()">＋ Add Track</button>
+          <button class="btn-sm" title="Undo (⌘Z)" onclick="undoTrack()">↩ Undo</button>
+          <button class="btn-sm" title="Redo (⌘⇧Z)" onclick="redoTrack()">↪ Redo</button>
+        </div>
+      </div>
+      <div id="track-list">
+        <div class="empty-state">No tracks yet — add one above or import MIDI</div>
+      </div>
+    </section>
+
+    <!-- ── Orchestra Controls ────────────────────────────────────────── -->
+    <section id="orchestra-section">
+      <div class="section-header">
+        <h2>Orchestra</h2>
+      </div>
+      <div class="transport-bar">
+        <div>
+          <div class="transport-label">BPM</div>
+          <div class="transport-bpm" id="master-bpm-display">120</div>
+        </div>
+        <input type="range" id="master-bpm" min="40" max="200" value="120"
+               oninput="setMasterBpm(this.value)" style="width:180px">
+        <button class="btn-primary" onclick="playOrchestra()">▶ Play All</button>
+        <button class="btn-stop" onclick="stopOrchestra()">■ Stop</button>
+        <button class="btn-accent" onclick="exportWav()">⬇ Export WAV</button>
+        <div style="display:flex;align-items:center;gap:8px;margin-left:8px;padding-left:12px;border-left:1px solid var(--border)">
+          <span style="font-size:11px;color:var(--text-dim);white-space:nowrap">🔊 <span id="playback-vol-lbl">100%</span></span>
+          <input type="range" id="playback-vol" min="0" max="1" step="0.01" value="1"
+                 oninput="setPlaybackVolume(this.value)" style="width:80px">
+        </div>
+      </div>
+      <div id="orchestra-result" style="margin-top:10px"></div>
+      <div id="orchestra-player" class="player-row"></div>
+    </section>
+
+    <!-- ── Arrangement View ──────────────────────────────────────────── -->
+    <section id="arrangement-section">
+      <div class="section-header">
+        <h2>Arrangement</h2>
+        <div style="display:flex;align-items:center;gap:10px">
+          <label style="font-size:12px;color:var(--text-dim)">Zoom:
+            <input type="range" id="tl-zoom" min="0.25" max="8" step="0.25" value="1"
+                   oninput="setTimelineZoom(this.value)" style="width:90px;vertical-align:middle">
+            <span id="tl-zoom-lbl" style="font-size:11px;color:var(--accent);min-width:28px">1×</span>
+          </label>
+          <button class="btn-sm" onclick="refreshTimeline()">⟳ Refresh</button>
+          <button class="btn-primary" onclick="playOrchestra()" style="padding:5px 14px;font-size:12px">▶ Render &amp; Play</button>
+        </div>
+      </div>
+      <div style="font-size:11px;color:var(--text-dim);margin-bottom:6px;padding:0 2px">
+        Drag a track lane left/right to shift its start position · Click a lane to open Piano Roll · Toggle active with the label dot
+      </div>
+      <div id="arrangement-wrap">
+        <canvas id="arrangement-canvas" height="180"></canvas>
+      </div>
+      <div id="arrangement-player" class="player-row" style="margin-top:8px"></div>
+    </section>
+
+    <!-- ── Piano Roll Editor ──────────────────────────────────────────── -->
+    <section id="piano-roll-section" style="display:none">
+      <div class="section-header">
+        <h2>Piano Roll <span id="roll-title" style="color:var(--text-dim);font-size:12px"></span></h2>
+        <div style="display:flex;align-items:center;gap:8px">
+          <span id="dirty-ind" class="dirty-indicator" style="display:none">● unsaved</span>
+          <button class="btn-sm" onclick="toggleRollHelp()" title="How to use">? Help</button>
+          <button class="btn-sm" onclick="closePianoRoll()">✕ Close</button>
+        </div>
+      </div>
+
+      <!-- Help panel -->
+      <div id="roll-help" style="display:none;background:rgba(20,20,32,0.9);border:1px solid var(--border-h);border-radius:var(--radius-sm);padding:12px 16px;margin-bottom:10px;font-size:12px;color:var(--text-dim);line-height:1.8">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 24px">
+          <span><kbd style="background:var(--bg3);border:1px solid var(--border-h);border-radius:4px;padding:1px 6px;color:var(--text);font-size:11px">Click</kbd> empty area — add a note at that pitch &amp; time</span>
+          <span><kbd style="background:var(--bg3);border:1px solid var(--border-h);border-radius:4px;padding:1px 6px;color:var(--text);font-size:11px">Click</kbd> a note — select it (edit pitch/duration below)</span>
+          <span><kbd style="background:var(--bg3);border:1px solid var(--border-h);border-radius:4px;padding:1px 6px;color:var(--text);font-size:11px">Drag</kbd> a note — move it in time or pitch</span>
+          <span><kbd style="background:var(--bg3);border:1px solid var(--border-h);border-radius:4px;padding:1px 6px;color:var(--text);font-size:11px">Drag right edge</kbd> of note — resize duration</span>
+          <span><kbd style="background:var(--bg3);border:1px solid var(--border-h);border-radius:4px;padding:1px 6px;color:var(--text);font-size:11px">Del / ⌫</kbd> — delete selected note</span>
+          <span><kbd style="background:var(--bg3);border:1px solid var(--border-h);border-radius:4px;padding:1px 6px;color:var(--text);font-size:11px">Scroll</kbd> — pan horizontally through time</span>
+          <span><strong style="color:var(--text)">Grid</strong> — snaps notes to 1/16, 1/8, 1/4… intervals</span>
+          <span><strong style="color:var(--text)">Speed</strong> — playback speed × of next note: 1× = normal, 2× = twice as fast &nbsp;|&nbsp; <strong style="color:var(--text)">Vol</strong> — loudness 0–100% (also shown as note opacity)</span>
+          <span><strong style="color:var(--text)">💾 Save &amp; Render</strong> — saves notes and renders audio immediately</span>
+          <span><strong style="color:var(--text)">💾 Save Notes</strong> — saves notes without rendering (faster)</span>
+        </div>
+      </div>
+
+      <div class="roll-toolbar">
+        <label>Grid:
+          <select id="roll-grid" onchange="pianoRoll?.setGridSize(parseFloat(this.value))">
+            <option value="0.25">1/16</option>
+            <option value="0.5" selected>1/8</option>
+            <option value="1">1/4</option>
+            <option value="2">1/2</option>
+            <option value="4">bar</option>
+          </select>
+        </label>
+        <label>Snap: <input type="checkbox" id="roll-snap" checked onchange="pianoRoll?.setSnap(this.checked)"></label>
+        <label>Speed:
+          <input type="range" id="roll-vel" min="0.1" max="8" step="0.1" value="1"
+                 oninput="document.getElementById('roll-vel-lbl').textContent=parseFloat(this.value).toFixed(1)+'×'; pianoRoll?.setDefaultVelocity(this.value)">
+          <span id="roll-vel-lbl">1.0×</span>
+        </label>
+        <label>Vol:
+          <input type="range" id="roll-vol" min="0" max="1" step="0.05" value="1"
+                 oninput="document.getElementById('roll-vol-lbl').textContent=Math.round(this.value*100)+'%'; pianoRoll?.setDefaultVolume(this.value)">
+          <span id="roll-vol-lbl">100%</span>
+        </label>
+        <button class="btn-primary" onclick="saveAndRenderTrack()">💾 Save &amp; Render</button>
+        <button class="btn-sm" onclick="saveNotesOnly()">💾 Save Notes</button>
+        <button class="btn-sm" onclick="pianoRoll?.clear()">🗑 Clear</button>
+      </div>
+
+      <div id="roll-wrap">
+        <canvas id="piano-roll-canvas"></canvas>
+      </div>
+
+      <div class="note-props" id="note-props" style="display:none">
+        <span class="note-prop-label">Selected Note:</span>
+        <label>Pitch: <input type="text" id="np-pitch" size="5" onchange="updateSelectedNote()"></label>
+        <label>Duration: <input type="number" id="np-dur" min="0.1" step="0.25" onchange="updateSelectedNote()"></label>
+        <label>Speed:
+          <input type="range" id="np-vel" min="0.1" max="8" step="0.1" value="1" onchange="updateSelectedNote()">
+          <span id="np-vel-lbl">1.0×</span>
+        </label>
+        <label>Volume:
+          <input type="range" id="np-vol" min="0" max="1" step="0.05" value="1" onchange="updateSelectedNote()">
+          <span id="np-vol-lbl">100%</span>
+        </label>
+        <button class="btn-sm" onclick="pianoRoll?.deleteSelected()">🗑 Delete</button>
+      </div>
+    </section>
+
+    <!-- ── AI Compose ────────────────────────────────────────────────── -->
+    <section id="ai-section">
+      <div class="section-header">
+        <h2>AI Compose</h2>
+        <div class="tabs" style="margin:0">
+          <button class="tab-btn active" id="ai-tab-ollama" onclick="switchAiMode('ollama',this)">Ollama Compose</button>
+          <button class="tab-btn"        id="ai-tab-musicgen" onclick="switchAiMode('musicgen',this)">MusicGen Audio</button>
+        </div>
+      </div>
+
+      <textarea id="ai-prompt" rows="2"
+        placeholder="e.g. A melancholic jazz ballad with piano and saxophone…"></textarea>
+
+      <div class="style-chips" id="style-chips">
+        <span class="style-chip" onclick="appendStyle('Jazz')">Jazz</span>
+        <span class="style-chip" onclick="appendStyle('Classical')">Classical</span>
+        <span class="style-chip" onclick="appendStyle('Blues')">Blues</span>
+        <span class="style-chip" onclick="appendStyle('Bossa Nova')">Bossa Nova</span>
+        <span class="style-chip" onclick="appendStyle('Pop')">Pop</span>
+        <span class="style-chip" onclick="appendStyle('Rock')">Rock</span>
+        <span class="style-chip" onclick="appendStyle('Funk')">Funk</span>
+        <span class="style-chip" onclick="appendStyle('Folk')">Folk</span>
+        <span class="style-chip" onclick="appendStyle('Waltz')">Waltz</span>
+        <span class="style-chip" onclick="appendStyle('Melancholic')">Melancholic</span>
+        <span class="style-chip" onclick="appendStyle('Upbeat')">Upbeat</span>
+        <span class="style-chip" onclick="appendStyle('Ambient')">Ambient</span>
+      </div>
+
+      <div class="control-row" style="margin-top:10px">
+        <label>Bars:
+          <select id="ai-bars">
+            <option value="4">4</option>
+            <option value="8" selected>8</option>
+            <option value="16">16</option>
+            <option value="32">32</option>
+          </select>
+        </label>
+        <label>Tempo:
+          <select id="ai-tempo">
+            <option value="slow">Slow</option>
+            <option value="medium" selected>Medium</option>
+            <option value="fast">Fast</option>
+          </select>
+        </label>
+        <label>Key:
+          <select id="ai-key">
+            <option value="auto">Auto</option>
+            <option value="C major">C major</option>
+            <option value="G major">G major</option>
+            <option value="D major">D major</option>
+            <option value="A major">A major</option>
+            <option value="F major">F major</option>
+            <option value="Bb major">Bb major</option>
+            <option value="A minor">A minor</option>
+            <option value="E minor">E minor</option>
+            <option value="D minor">D minor</option>
+            <option value="G minor">G minor</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="ai-inst-grid" id="ai-instruments">
+        <label><input type="checkbox" value="piano"> Piano</label>
+        <label><input type="checkbox" value="violin"> Violin</label>
+        <label><input type="checkbox" value="cello"> Cello</label>
+        <label><input type="checkbox" value="flute"> Flute</label>
+        <label><input type="checkbox" value="saxophone"> Saxophone</label>
+        <label><input type="checkbox" value="trumpet"> Trumpet</label>
+        <label><input type="checkbox" value="guitar"> Guitar</label>
+        <label><input type="checkbox" value="bass"> Bass</label>
+        <label><input type="checkbox" value="drums"> Drums</label>
+      </div>
+      <p style="font-size:11px;color:var(--text-dim);margin-top:4px">Leave all unchecked to let the AI choose instruments.</p>
+
+      <!-- Ollama panel (shown by default) -->
+      <div id="ai-ollama-panel">
+        <div style="margin-top:12px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+          <div class="gen-mode-group" id="ollama-mode-group">
+            <button class="gen-mode-btn active" onclick="setGenMode('ollama','add',this)" title="Generate new tracks and add them to the arrangement">+ Add tracks</button>
+            <button class="gen-mode-btn" onclick="setGenMode('ollama','extend',this)" title="Generate complementary parts that fit the existing instruments">⊕ Extend session</button>
+            <button class="gen-mode-btn" onclick="setGenMode('ollama','replace',this)" title="Clear existing tracks and generate a fresh composition">↺ Replace all</button>
+          </div>
+          <button class="btn-primary" id="gen-btn" onclick="generateSong()">✦ Generate Song</button>
+        </div>
+        <p id="ollama-mode-hint" style="font-size:11px;color:var(--text-dim);margin:6px 0 0">Adds generated tracks alongside any existing ones.</p>
+      </div>
+
+      <!-- MusicGen panel (hidden by default) -->
+      <div id="ai-musicgen-panel" style="display:none">
+        <div class="control-row" style="margin-top:10px">
+          <label>Duration (sec):
+            <input type="number" id="mg-duration" value="10" min="3" max="30" step="1" style="width:64px">
+          </label>
+          <label>Guidance:
+            <input type="range" id="mg-guidance" min="1" max="10" step="0.5" value="3"
+                   oninput="document.getElementById('mg-guid-lbl').textContent=this.value">
+            <span id="mg-guid-lbl">3</span>
+          </label>
+          <label>Model:
+            <select id="mg-model">
+              <option value="small" selected>Small (fast)</option>
+              <option value="medium">Medium (better)</option>
+            </select>
+          </label>
+          <button class="btn-sm" onclick="checkMusicGenHealth()">⚡ Device</button>
+        </div>
+        <div id="mg-health" style="font-size:12px;color:var(--text-dim);margin-bottom:8px"></div>
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px">
+          <div class="gen-mode-group" id="mg-mode-group">
+            <button class="gen-mode-btn active" onclick="setGenMode('musicgen','new',this)" title="Generate standalone audio">New audio</button>
+            <button class="gen-mode-btn" onclick="setGenMode('musicgen','mix',this)" title="Mix generated audio with current orchestra render">Mix with orchestra</button>
+            <button class="gen-mode-btn" onclick="setGenMode('musicgen','append',this)" title="Play orchestra first, then the generated audio">Append after</button>
+          </div>
+        </div>
+        <p id="mg-mode-hint" style="font-size:11px;color:var(--text-dim);margin:0 0 8px">Generates audio independently.</p>
+        <button class="btn-primary" id="mg-btn" onclick="generateAudio()">✦ Generate Audio</button>
+      </div>
+
+      <div id="gen-result" style="margin-top:10px"></div>
+      <div id="gen-player" class="player-row"></div>
+    </section>
+
+    <!-- ── Song Synthesis ─────────────────────────────────────────────── -->
+    <section id="synth-section">
+      <div class="section-header">
+        <h2>Song Synthesis</h2>
+        <div class="tabs" style="margin:0">
+          <button class="tab-btn active" onclick="switchSynthTab('chords',this)">Chords</button>
+          <button class="tab-btn" onclick="switchSynthTab('tab',this)">Tab</button>
+          <button class="tab-btn" onclick="switchSynthTab('notes',this)">Notes</button>
+        </div>
+      </div>
+
+      <div id="synth-chords" class="tab-content active">
+        <textarea id="chord-input" rows="2" placeholder="Am G C F …"></textarea>
+        <div class="control-row">
+          <label>Beats/Chord:
+            <input type="number" id="chord-beats" value="4" min="1" max="16" step="1" style="width:56px">
+          </label>
+          <label>Instrument:
+            <select id="chord-inst">
+              <option value="piano">Piano</option>
+              <option value="guitar">Guitar</option>
+            </select>
+          </label>
+          <label>BPM:
+            <input type="number" id="chord-bpm" value="120" min="40" max="240" step="1" style="width:64px">
+          </label>
+          <label><input type="checkbox" id="chord-bass" checked> + Bass</label>
+          <label><input type="checkbox" id="chord-drums" checked> + Drums</label>
+          <button class="btn-primary" onclick="synthChords()">▶ Build &amp; Play</button>
+        </div>
+        <div id="chord-hints" class="chord-hints"></div>
+      </div>
+
+      <div id="synth-tab" class="tab-content">
+        <textarea id="tab-input" rows="6"
+          placeholder="e|---0-1-3---|&#10;B|---1-1-3---|&#10;G|---0-2-2---|&#10;D|---2-3-0---|&#10;A|---3-3-----|&#10;E|-----------|"></textarea>
+        <div class="control-row">
+          <label>Instrument:
+            <select id="tab-inst">
+              <option value="guitar">Guitar</option>
+              <option value="bass">Bass</option>
+            </select>
+          </label>
+          <label>BPM:
+            <input type="number" id="tab-bpm" value="120" min="40" max="240" step="1" style="width:64px">
+          </label>
+          <button class="btn-primary" onclick="synthTab()">▶ Build &amp; Play</button>
+        </div>
+      </div>
+
+      <div id="synth-notes" class="tab-content">
+        <textarea id="notes-input" rows="2" placeholder="C4 D4 E4:2 R F4 G4 A4:2 B4 C5:4"></textarea>
+        <div class="hint">
+          Formats: <code>C4</code> scientific · <code>60</code> MIDI · <code>440.0</code> Hz ·
+          <code>Do4</code> solfège · <code>c</code> ABC · <code>R</code> rest.
+          Duration: <code>C4:2</code> (beats). Velocity: <code>C4:2:0.5</code>
+        </div>
+        <div class="control-row">
+          <label>Instrument:
+            <select id="notes-inst">
+              <option value="piano">Piano</option>
+              <option value="violin">Violin</option>
+              <option value="cello">Cello</option>
+              <option value="flute">Flute</option>
+              <option value="saxophone">Saxophone</option>
+              <option value="trumpet">Trumpet</option>
+              <option value="guitar">Guitar</option>
+              <option value="bass">Bass</option>
+              <option value="drums">Drums</option>
+            </select>
+          </label>
+          <label>BPM:
+            <input type="number" id="notes-bpm" value="120" min="40" max="240" step="1" style="width:64px">
+          </label>
+          <button class="btn-primary" onclick="synthNotes()">▶ Build &amp; Play</button>
+        </div>
+      </div>
+
+      <div id="synth-result" style="margin-top:8px"></div>
+      <div id="synth-player" class="player-row"></div>
+    </section>
+
+    <!-- ── Clips ─────────────────────────────────────────────────────── -->
+    <section id="clips-section">
+      <div class="section-header">
+        <h2>Clips</h2>
+        <div style="display:flex;gap:8px;align-items:center">
+          <input type="text" id="clip-name" placeholder="Clip name" style="background:rgba(15,15,20,0.7);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:5px 10px;font-size:12px;width:150px">
+          <button class="btn-primary" onclick="saveClip()">💾 Save</button>
+        </div>
+      </div>
+      <div id="clips-grid" class="clips-grid">
+        <div class="empty-state">No saved clips</div>
+      </div>
+    </section>
+
+    <!-- ── Upload MIDI ───────────────────────────────────────────────── -->
+    <section id="upload-section">
+      <div class="section-header">
+        <h2>Upload MIDI</h2>
+      </div>
+      <div class="upload-area" id="upload-drop-zone"
+           ondrop="handleDrop(event)" ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)">
+        <p>Drop a <strong>.mid</strong> file here or click to browse</p>
+        <input type="file" id="midi-file" accept=".mid,.midi" style="display:none" onchange="handleMidiFile(this.files[0])">
+        <button class="btn-secondary" onclick="document.getElementById('midi-file').click()">Choose File</button>
+      </div>
+      <div id="upload-result" style="margin-top:8px"></div>
+      <div id="upload-player" class="player-row"></div>
+    </section>
+
+    <!-- ── Quick Play ────────────────────────────────────────────────── -->
+    <section id="quickplay-section">
+      <div class="section-header">
+        <h2>Quick Play</h2>
+        <span style="color:var(--text-dim);font-size:12px" id="tune-count"></span>
+      </div>
+      <div id="tune-filter" class="control-row" style="margin-bottom:10px">
+        <label>Filter:
+          <select id="tune-inst-filter" onchange="filterTunes()">
+            <option value="all">All instruments</option>
+          </select>
+        </label>
+      </div>
+      <div id="tune-grid" class="tune-grid"></div>
+      <div id="qp-player" class="player-row"></div>
+    </section>
+
+  </main>
+
+  <!-- ── Footer ──────────────────────────────────────────────────────── -->
+  <footer>
+    Music Orchestra Studio · Built with ♪ · <a href="https://github.com">GitHub</a>
+  </footer>
+
+  <!-- ── Toast Container ─────────────────────────────────────────────── -->
+  <div id="toast-container"></div>
+
+  <!-- ── MIDI Preview Modal (hidden) ─────────────────────────────────── -->
+  <div id="midi-preview-modal" class="modal-overlay" style="display:none" onclick="if(event.target===this)closeMidiPreview()">
+    <div class="modal-body">
+      <h3>📄 MIDI Import Preview</h3>
+      <div id="midi-preview-info" style="font-size:13px;color:var(--text-dim);margin-bottom:12px"></div>
+      <div class="modal-track-list" id="midi-preview-tracks"></div>
+      <div class="modal-actions">
+        <button class="btn-secondary" onclick="closeMidiPreview()">Cancel</button>
+        <button class="btn-primary" onclick="importSelectedMidiTracks()">Import Selected</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Context Menus (hidden) ──────────────────────────────────────── -->
+  <div id="track-context-menu" class="context-menu" style="display:none"></div>
+  <div id="tl-context-menu" class="context-menu" style="display:none"></div>
+
+  <script src="/static/piano_roll.js"></script>
+  <script src="/static/timeline.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
